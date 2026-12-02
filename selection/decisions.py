@@ -107,6 +107,13 @@ def get_ready_decision(db, call_id, selection_id):
     return SelectionDecision(**json.loads(row['decision_json']))
 
 
+def mark_selection_not_played(db, call_id, selection_id):
+    db.execute('''
+        UPDATE selection_results SET status = 'not_played'
+        WHERE call_id = ? AND selection_id = ? AND status = 'ready'
+    ''', (call_id, selection_id))
+
+
 def get_selection(db, call_id, selection_id):
     row = _get_result(db, call_id, selection_id)
     response = {'call_id': call_id, 'selection_id': selection_id,

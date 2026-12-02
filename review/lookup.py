@@ -1,15 +1,6 @@
 import json
-from dataclasses import dataclass
 
 from guide_store import NotFound
-
-
-@dataclass(frozen=True)
-class SealedReview:
-    review_id: str
-    call_id: str
-    entries: list[dict]
-    status: str = 'sealed'
 
 
 def initialize_reviews(db):
@@ -17,13 +8,21 @@ def initialize_reviews(db):
         CREATE TABLE IF NOT EXISTS sealed_reviews (
             review_id TEXT PRIMARY KEY,
             call_id TEXT NOT NULL UNIQUE,
-            entries_json TEXT NOT NULL
+            entries_json TEXT NOT NULL,
+            audition_json TEXT
         )
     ''')
+    columns = {row['name'] for row in db.execute('PRAGMA table_info(sealed_reviews)')}
+    if 'audition_json' not in columns:
+        db.execute('ALTER TABLE sealed_reviews ADD COLUMN audition_json TEXT')
 
 
 def _sealed(row):
-    return SealedReview(row['review_id'], row['call_id'], json.loads(row['entries_json']))
+    review = {'review_id': row['review_id'], 'call_id': row['call_id'],
+              'entries': json.loads(row['entries_json']), 'status': 'sealed'}
+    if row['audition_json'] is not None:
+        review['audition'] = json.loads(row['audition_json'])
+    return review
 
 
 def get_sealed_review(db, review_id):

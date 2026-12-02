@@ -2,6 +2,7 @@ from calls.lookup import get_call, replay_request, store_call_request
 from guide_store import Conflict, check_tick
 from line.deadlines import capture_deadlines_before
 from line.evidence import stop_capture
+from selection.audition import settle_audition_on_hangup
 
 
 def hang_up_call(db, call_id, request_id, tick=None):
@@ -18,6 +19,7 @@ def hang_up_call(db, call_id, request_id, tick=None):
     boundary = stop_capture(db, call_id, tick)
     db.execute('UPDATE calls SET end_position = ?, end_tick = ? WHERE call_id = ?',
                (boundary['position'], boundary['tick'], call_id))
+    settle_audition_on_hangup(db, call_id)
     result = {'call_id': call_id, 'request_id': request_id, 'status': 'ended',
               'boundary': boundary}
     return store_call_request(db, call_id, request_id, 'hangup', arguments, result)

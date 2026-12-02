@@ -22,9 +22,11 @@ from line.prompts import get_prompt_playback, play_menu_prompt
 from line.rounds import initialize_rounds
 from review.lookup import find_review_for_call, get_sealed_review, initialize_reviews
 from review.seal import seal_call_review
+from selection.audition import (abandon_audition, confirm_audition, get_audition_sheet,
+                                initialize_auditions, open_audition, play_audition_intro)
 from selection.decisions import (get_call_selection_status, get_selection,
                                  initialize_decisions, reconcile_selections)
-from selection.playback import drain_ready_playback, play_next_selection
+from selection.playback import AUDITION_HOLD, drain_ready_playback, play_next_selection
 from selection.queue import initialize_play_queue
 from selection.receipts import initialize_receipts
 
@@ -73,6 +75,8 @@ def _one_play(db_path, call_id, confirm=True):
     with open_store(db_path) as db:
         get_call(db, call_id)
         receipt = play_next_selection(db, call_id, confirm=confirm)
+    if receipt is AUDITION_HOLD:
+        return 202, {'status': 'auditioning'}
     if receipt is None:
         return 200, {'status': 'idle'}
     if not confirm:
@@ -83,7 +87,20 @@ def _one_play(db_path, call_id, confirm=True):
 def _drain(db_path, call_id):
     with open_store(db_path) as db:
         get_call(db, call_id)
-        return 200, {'receipts': drain_ready_playback(db, call_id)}
+        receipts, held = drain_ready_playback(db, call_id)
+    if held and not receipts:
+        return 202, {'status': 'auditioning', 'receipts': receipts}
+    return 200, {'receipts': receipts}
+
+
+def _audition_confirm(db_path, call_id, request_id, audition_id, intro_id):
+    with open_store(db_path, device=True) as db, transaction(db, write=True):
+        return confirm_audition(db, call_id, request_id, audition_id, intro_id)
+
+
+def _audition_abandon(db_path, call_id, request_id, audition_id, intro_id):
+    with open_store(db_path, device=True) as db, transaction(db, write=True):
+        return abandon_audition(db, call_id, request_id, audition_id, intro_id)
 
 
 @dataclass(frozen=True)
@@ -114,6 +131,8 @@ READ_ROUTES = {
     ('/events', 'deadlines'): Route(_deadlines, ('call_id',), device=True),
     ('/selection', 'status'): Route(_selection_status, ('call_id',)),
     ('/selection', 'original'): Route(_original_selection, ('call_id', 'selection_id')),
+    ('/selection', 'audition'): Route(get_audition_sheet, ('call_id', 'audition_id'),
+                                      device=True),
     ('/review', 'original'): Route(_original_review, ('review_id',)),
     ('/review', 'for-call'): Route(_review_for_call, ('call_id',)),
 }
@@ -131,6 +150,12 @@ WRITE_ROUTES = {
     ('/events', 'deadline'): Route(capture_due_deadline, ('call_id', 'digit_event_id', 'tick'),
                                    device=True),
     ('/review', 'seal'): Route(seal_call_review, ('call_id',)),
+    ('/selection', 'audition-open'): Route(open_audition,
+                                           ('call_id', 'request_id', 'selection_id',
+                                            'intro_code')),
+    ('/selection', 'audition-intro'): Route(play_audition_intro,
+                                            ('call_id', 'request_id', 'audition_id'),
+                                            device=True),
 }
 
 
@@ -142,6 +167,12 @@ BOUNDARY_ROUTES = {
     ('/events', 'receive'): Route(_receive_request, ('call_id', 'event_id')),
     ('/selection', 'drain'): Route(_drain, ('call_id',)),
     ('/selection', 'play-one'): Route(_one_play, ('call_id',), ('confirm',)),
+    ('/selection', 'audition-confirm'): Route(_audition_confirm,
+                                              ('call_id', 'request_id', 'audition_id',
+                                               'intro_id')),
+    ('/selection', 'audition-abandon'): Route(_audition_abandon,
+                                              ('call_id', 'request_id', 'audition_id',
+                                               'intro_id')),
 }
 
 
@@ -235,6 +266,7 @@ def initialize_service(db_path):
             initialize_play_queue(db)
             initialize_receipts(db)
             initialize_reviews(db)
+            initialize_auditions(db)
             return seed_empty_gallery(db, seed)
 
 

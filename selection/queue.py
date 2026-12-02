@@ -46,6 +46,12 @@ def acknowledge_playback(db, queued):
     ''', (queued.call_id, queued.selection_id))
 
 
+def settle_queued_selection(db, call_id, selection_id):
+    db.execute('''
+        UPDATE play_queue SET acknowledged = 1 WHERE call_id = ? AND selection_id = ?
+    ''', (call_id, selection_id))
+
+
 def count_unacknowledged(db, call_id):
     return db.execute('''
         SELECT COUNT(*) FROM play_queue WHERE call_id = ? AND acknowledged = 0
